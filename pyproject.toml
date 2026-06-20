@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "githelp"
+version = "0.1.0"
+description = "githelp - a tiny git helper (gg/ggi): commit without quotes, and add .gitignore templates from github/gitignore"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Dheeraj Pai", email = "dheeraj.pai@leanmcp.com" }]
+keywords = ["git", "cli", "commit", "gitignore"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Environment :: Console",
+    "Topic :: Software Development :: Version Control :: Git",
+]
+dependencies = [
+    "httpx==0.28.1",
+    "questionary==2.1.1",
+    "rich==15.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/rosaboyle/githelp"
+Repository = "https://github.com/rosaboyle/githelp"
+Issues = "https://github.com/rosaboyle/githelp/issues"
+
+[project.scripts]
+gg = "githelp.cli:gg_main"
+ggi = "githelp.cli:ggi_main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/githelp"]
