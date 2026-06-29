@@ -1,7 +1,7 @@
 # githelp
 
 A tiny git helper published as [`githelp`](https://pypi.org/project/githelp/). It
-installs two commands: **`gg`** and **`ggi`**.
+installs three commands: **`gg`**, **`ggi`**, and **`ggc`**.
 
 ```
 pip install githelp
@@ -58,6 +58,54 @@ clearly marked block, so it is easy to find and is never added twice.
 
 > Tip: set `GITHUB_TOKEN` (or `GH_TOKEN`) in your environment to avoid GitHub's
 > unauthenticated API rate limit.
+
+## `ggc` — clone a repo and re-home it under your account/org
+
+Mirror a public repo into your own GitHub account or org in one shot — clone,
+drop the old remote, create the new repo, wire up the `https` origin, and push.
+
+```
+ggc <github-url> <owner/repo>     # create under an org (or another user)
+ggc <github-url> <repo>           # create under your own GitHub account
+```
+
+```
+ggc https://github.com/someone/cool-lib leanmcp/cool-lib
+ggc https://github.com/someone/cool-lib my-fork
+```
+
+That runs, in order:
+
+```
+git clone <github-url> <repo>
+git -C <repo> remote remove origin
+# rm -rf .github/workflows && commit the removal (if present)
+gh repo create <owner/repo> --private          # --public to make it public
+git -C <repo> remote add origin https://github.com/<owner>/<repo>.git
+git -C <repo> push --set-upstream origin <branch>
+```
+
+If the cloned repo has a `.github/workflows/` folder, `ggc` deletes it and
+commits the removal, so the new repo has no GitHub Actions workflows. Because
+the upstream commit that *added* those workflows is still in the history being
+pushed, GitHub needs your `gh` token to carry the `workflow` scope — grant it
+once with:
+
+```
+gh auth refresh -h github.com -s workflow
+```
+
+New repos are **private** by default; pass `--public` to make them public. When
+you give just `<repo>` (no owner), it creates it under your own account using
+your authenticated GitHub username. The origin is always wired with the `https`
+URL, never `ssh`.
+
+```
+ggc --help     # usage
+```
+
+Requires the [GitHub CLI](https://cli.github.com/) (`gh`), authenticated via
+`gh auth login`.
 
 ---
 

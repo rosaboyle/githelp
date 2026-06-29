@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 
 import questionary
@@ -108,6 +109,130 @@ def _push() -> None:
         raise GitError((up.stderr or up.stdout or "git push failed.").strip())
 
     raise GitError((proc.stderr or proc.stdout or "git push failed.").strip())
+
+
+# --------------------------------------------------------------------------- #
+# ggc : clone a repo, then re-home it under your own GitHub account/org
+# --------------------------------------------------------------------------- #
+
+GGC_USAGE = """\
+[bold]ggc[/bold] - clone a repo and re-home it under your own GitHub account/org.
+
+[bold]Usage:[/bold]
+  ggc <github-url> <owner/repo>     # create under an org (or user) you name
+  ggc <github-url> <repo>           # create under your own GitHub account
+
+[bold]Options:[/bold]
+  --public     create the new repo as public (default: private)
+  --private    create the new repo as private
+
+[bold]Example:[/bold]
+  ggc https://github.com/someone/cool-lib leanmcp/cool-lib
+  ggc https://github.com/someone/cool-lib my-fork
+
+Does, in one shot:
+  git clone <github-url> <repo>
+  git remote remove origin
+  (deletes .github/workflows and commits the removal, if present)
+  gh repo create <owner/repo> --private (or --public)
+  git remote add origin https://github.com/<owner>/<repo>.git   (https, not ssh)
+  git push --set-upstream origin <branch>\
+"""
+
+
+def _strip_workflows(repo: str) -> None:
+    """Delete .github/workflows from the clone and commit the removal.
+
+    The resulting repo has no GitHub Actions workflows. Note this only removes
+    the folder at the tip - the upstream commit that added the workflows is
+    still in the history that gets pushed, so GitHub needs your gh token to
+    carry the `workflow` scope (one-time `gh auth refresh -s workflow`).
+    """
+    workflows = os.path.join(repo, ".github", "workflows")
+    if not os.path.isdir(workflows):
+        return
+
+    console.print("Removing [bold].github/workflows[/bold] ...")
+    shutil.rmtree(workflows)
+    gitutil.run_git(["-C", repo, "add", "-A"])
+    gitutil.run_git(["-C", repo, "commit", "-m", "Remove .github/workflows"])
+
+
+def ggc_main() -> None:
+    sys.exit(_ggc(sys.argv[1:]))
+
+
+def _ggc(args: list[str]) -> int:
+    visibility = "--private"
+    positional: list[str] = []
+    for arg in args:
+        if arg in ("-h", "--help"):
+            console.print(GGC_USAGE)
+            return 0
+        if arg in ("--public", "--private"):
+            visibility = arg
+        elif arg.startswith("-"):
+            err.print(f"[red]Unknown option {arg!r}.[/red]")
+            return 1
+        else:
+            positional.append(arg)
+
+    if len(positional) != 2:
+        console.print(GGC_USAGE)
+        return 1
+
+    url, target = positional
+
+    if "/" in target:
+        owner, repo = target.split("/", 1)
+    else:
+        owner, repo = "", target
+    repo = repo.removesuffix(".git")
+    if not repo:
+        err.print("[red]A repository name is required.[/red]")
+        return 1
+
+    if os.path.exists(repo):
+        err.print(
+            f"[red]'{repo}' already exists in the current directory.[/red] "
+            "Move or remove it first."
+        )
+        return 1
+
+    try:
+        if not owner:
+            owner = gitutil.gh_current_user()
+        slug = f"{owner}/{repo}"
+
+        console.print(f"Cloning [bold]{url}[/bold] into [bold]{repo}[/bold] ...")
+        gitutil.run_git(["clone", url, repo])
+
+        gitutil.run_git(["-C", repo, "remote", "remove", "origin"], check=False)
+
+        _strip_workflows(repo)
+
+        console.print(
+            f"Creating [bold]{slug}[/bold] on GitHub "
+            f"({visibility.lstrip('-')}) ..."
+        )
+        gitutil.run_gh(["repo", "create", slug, visibility])
+
+        remote_url = f"https://github.com/{slug}.git"
+        gitutil.run_git(["-C", repo, "remote", "add", "origin", remote_url])
+        console.print(f"[green]Set origin to[/green] {remote_url}")
+
+        branch = gitutil.run_git(
+            ["-C", repo, "rev-parse", "--abbrev-ref", "HEAD"]
+        ).stdout.strip()
+        gitutil.run_git(["-C", repo, "push", "--set-upstream", "origin", branch])
+        console.print(f"[green]Pushed[/green] {branch} -> {slug}")
+
+        console.print(f"\n[green]Done.[/green] cd into [bold]{repo}[/bold] to start working.")
+        return 0
+
+    except GitError as exc:
+        err.print(f"[red]{exc}[/red]")
+        return 1
 
 
 # --------------------------------------------------------------------------- #

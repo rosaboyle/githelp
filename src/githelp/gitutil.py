@@ -27,6 +27,38 @@ def run_git(args: list[str], check: bool = True) -> subprocess.CompletedProcess:
     return proc
 
 
+def run_gh(args: list[str], check: bool = True) -> subprocess.CompletedProcess:
+    """Run a `gh` (GitHub CLI) command, capturing stdout/stderr as text."""
+    try:
+        proc = subprocess.run(
+            ["gh", *args],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError as exc:  # gh not installed
+        raise GitError(
+            "gh (GitHub CLI) is not installed or not on your PATH. "
+            "See https://cli.github.com/."
+        ) from exc
+
+    if check and proc.returncode != 0:
+        message = (proc.stderr or proc.stdout or "").strip()
+        raise GitError(message or f"gh {' '.join(args)} failed.")
+    return proc
+
+
+def gh_current_user() -> str:
+    """Return the login of the currently authenticated GitHub user."""
+    proc = run_gh(["api", "user", "--jq", ".login"])
+    login = proc.stdout.strip()
+    if not login:
+        raise GitError(
+            "Could not determine your GitHub username. Are you logged in? "
+            "Try `gh auth login`."
+        )
+    return login
+
+
 def is_inside_repo() -> bool:
     proc = run_git(["rev-parse", "--is-inside-work-tree"], check=False)
     return proc.returncode == 0 and proc.stdout.strip() == "true"
