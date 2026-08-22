@@ -1,7 +1,7 @@
 # githelp
 
 A tiny git helper published as [`githelp`](https://pypi.org/project/githelp/). It
-installs three commands: **`gg`**, **`ggi`**, and **`ggc`**.
+installs four commands: **`gg`**, **`ggi`**, **`ggc`**, and **`ggcr`**.
 
 ```
 pip install githelp
@@ -79,21 +79,18 @@ That runs, in order:
 ```
 git clone <github-url> <repo>
 git -C <repo> remote remove origin
-# rm -rf .github/workflows && commit the removal (if present)
+# if .github/workflows exists: drop it, re-home as one fresh commit
 gh repo create <owner/repo> --private          # --public to make it public
 git -C <repo> remote add origin https://github.com/<owner>/<repo>.git
 git -C <repo> push --set-upstream origin <branch>
 ```
 
 If the cloned repo has a `.github/workflows/` folder, `ggc` deletes it and
-commits the removal, so the new repo has no GitHub Actions workflows. Because
-the upstream commit that *added* those workflows is still in the history being
-pushed, GitHub needs your `gh` token to carry the `workflow` scope — grant it
-once with:
-
-```
-gh auth refresh -h github.com -s workflow
-```
+re-homes the clone as a **single fresh commit** (no workflows, no history). This
+keeps the new repo free of GitHub Actions and avoids GitHub's restriction that a
+push touching workflow files needs the `gh` token's `workflow` scope — no commit
+being pushed contains a workflow file, so no extra scope is required. Repos with
+no workflows folder keep their full history untouched.
 
 New repos are **private** by default; pass `--public` to make them public. When
 you give just `<repo>` (no owner), it creates it under your own account using
@@ -106,6 +103,43 @@ ggc --help     # usage
 
 Requires the [GitHub CLI](https://cli.github.com/) (`gh`), authenticated via
 `gh auth login`.
+
+## `ggcr` — create a GitHub repo for the folder you are in
+
+Turn the folder you are standing in into a GitHub repo: create it, wire up the
+`https` origin, set upstream, and push — one command.
+
+```
+ggcr                    # repo named after this folder, under your own account
+ggcr <repo>             # name it yourself, under your own account
+ggcr <owner/repo>       # create it under an org (or another user)
+```
+
+```
+ggcr
+ggcr my-new-thing --public
+ggcr leanmcp/my-new-thing
+```
+
+That runs, in order:
+
+```
+git init                                      # only if this is not a repo yet
+git add . && git commit -m "Initial commit"   # only if there are no commits yet
+gh repo create <owner/repo> --private         # --public to make it public
+git remote add origin https://github.com/<owner>/<repo>.git
+git push --set-upstream origin <branch>
+```
+
+With no arguments the repo is named after the repository root folder. New repos
+are **private** by default; pass `--public` to make them public. If `origin` is
+already set, `ggcr` shows you the current URL and asks before replacing it.
+
+```
+ggcr --help    # usage
+```
+
+Also requires `gh`, authenticated via `gh auth login`.
 
 ---
 

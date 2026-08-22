@@ -133,7 +133,7 @@ GGC_USAGE = """\
 Does, in one shot:
   git clone <github-url> <repo>
   git remote remove origin
-  (deletes .github/workflows and commits the removal, if present)
+  (if .github/workflows exists: drop it, re-home as one fresh commit)
   gh repo create <owner/repo> --private (or --public)
   git remote add origin https://github.com/<owner>/<repo>.git   (https, not ssh)
   git push --set-upstream origin <branch>\
@@ -141,21 +141,32 @@ Does, in one shot:
 
 
 def _strip_workflows(repo: str) -> None:
-    """Delete .github/workflows from the clone and commit the removal.
+    """Drop .github/workflows by re-homing the clone as a single fresh commit.
 
-    The resulting repo has no GitHub Actions workflows. Note this only removes
-    the folder at the tip - the upstream commit that added the workflows is
-    still in the history that gets pushed, so GitHub needs your gh token to
-    carry the `workflow` scope (one-time `gh auth refresh -s workflow`).
+    GitHub blocks pushing any commit that adds or changes a workflow file unless
+    the gh token has the `workflow` scope. To get a repo with no workflows and
+    no need for that scope, no pushed commit may contain a workflow file - so
+    when the clone has a .github/workflows folder we delete it and flatten the
+    history into one fresh commit (no workflows, no history) before pushing.
     """
     workflows = os.path.join(repo, ".github", "workflows")
     if not os.path.isdir(workflows):
         return
 
-    console.print("Removing [bold].github/workflows[/bold] ...")
+    console.print(
+        "Found [bold].github/workflows[/bold] - re-homing as a single commit "
+        "without it (no workflows, no history)."
+    )
     shutil.rmtree(workflows)
+
+    branch = (
+        gitutil.run_git(["-C", repo, "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+        or "main"
+    )
+    gitutil.run_git(["-C", repo, "checkout", "--orphan", "_ggc_clean"])
     gitutil.run_git(["-C", repo, "add", "-A"])
-    gitutil.run_git(["-C", repo, "commit", "-m", "Remove .github/workflows"])
+    gitutil.run_git(["-C", repo, "commit", "-m", "Initial import (workflows removed)"])
+    gitutil.run_git(["-C", repo, "branch", "-M", branch])
 
 
 def ggc_main() -> None:
@@ -228,6 +239,122 @@ def _ggc(args: list[str]) -> int:
         console.print(f"[green]Pushed[/green] {branch} -> {slug}")
 
         console.print(f"\n[green]Done.[/green] cd into [bold]{repo}[/bold] to start working.")
+        return 0
+
+    except GitError as exc:
+        err.print(f"[red]{exc}[/red]")
+        return 1
+
+
+# --------------------------------------------------------------------------- #
+# ggcr : create a GitHub repo for this folder, wire up origin, and push
+# --------------------------------------------------------------------------- #
+
+GGCR_USAGE = """\
+[bold]ggcr[/bold] - create a GitHub repo for this folder, set origin, and push.
+
+[bold]Usage:[/bold]
+  ggcr                    # repo named after this folder, under your own account
+  ggcr <repo>             # name it yourself, under your own account
+  ggcr <owner/repo>       # create it under an org (or another user)
+
+[bold]Options:[/bold]
+  --public     create the new repo as public
+  --private    create the new repo as private (default)
+
+[bold]Example:[/bold]
+  ggcr
+  ggcr my-new-thing --public
+  ggcr leanmcp/my-new-thing
+
+Does, in one shot:
+  git init                                      (only if this is not a repo yet)
+  git add . && git commit -m "Initial commit"   (only if there are no commits)
+  gh repo create <owner/repo> --private (or --public)
+  git remote add origin https://github.com/<owner>/<repo>.git   (https, not ssh)
+  git push --set-upstream origin <branch>\
+"""
+
+
+def ggcr_main() -> None:
+    sys.exit(_ggcr(sys.argv[1:]))
+
+
+def _ggcr(args: list[str]) -> int:
+    visibility = "--private"
+    positional: list[str] = []
+    for arg in args:
+        if arg in ("-h", "--help"):
+            console.print(GGCR_USAGE)
+            return 0
+        if arg in ("--public", "--private"):
+            visibility = arg
+        elif arg.startswith("-"):
+            err.print(f"[red]Unknown option {arg!r}.[/red]")
+            return 1
+        else:
+            positional.append(arg)
+
+    if len(positional) > 1:
+        console.print(GGCR_USAGE)
+        return 1
+
+    try:
+        if not gitutil.is_inside_repo():
+            console.print("Not a git repository yet - running [bold]git init[/bold].")
+            gitutil.run_git(["init"])
+
+        root = gitutil.repo_root() or os.getcwd()
+
+        target = positional[0] if positional else os.path.basename(root)
+        if "/" in target:
+            owner, repo = target.split("/", 1)
+        else:
+            owner, repo = "", target
+        repo = repo.removesuffix(".git")
+        if not repo:
+            err.print("[red]A repository name is required.[/red]")
+            return 1
+
+        existing = gitutil.remote_url("origin")
+        if existing and not _confirm(
+            f"origin is already set to {existing}. Replace it with the new repo?"
+        ):
+            console.print("[yellow]Aborted.[/yellow]")
+            return 1
+
+        if not gitutil.has_commits():
+            console.print("No commits yet - staging everything and committing.")
+            gitutil.run_git(["-C", root, "add", "."])
+            if gitutil.staged_stats().files == 0:
+                err.print(
+                    "[red]Nothing to commit - the folder is empty "
+                    "(or everything is ignored).[/red]"
+                )
+                return 1
+            gitutil.run_git(["-C", root, "commit", "-m", "Initial commit"])
+            console.print("[green]Created the initial commit.[/green]")
+
+        if not owner:
+            owner = gitutil.gh_current_user()
+        slug = f"{owner}/{repo}"
+
+        console.print(
+            f"Creating [bold]{slug}[/bold] on GitHub ({visibility.lstrip('-')}) ..."
+        )
+        gitutil.run_gh(["repo", "create", slug, visibility])
+
+        remote = f"https://github.com/{slug}.git"
+        if existing:
+            gitutil.run_git(["-C", root, "remote", "remove", "origin"])
+        gitutil.run_git(["-C", root, "remote", "add", "origin", remote])
+        console.print(f"[green]Set origin to[/green] {remote}")
+
+        branch = gitutil.current_branch() or "main"
+        gitutil.run_git(["-C", root, "push", "--set-upstream", "origin", branch])
+        console.print(
+            f"[green]Pushed[/green] {branch} -> https://github.com/{slug}"
+        )
         return 0
 
     except GitError as exc:

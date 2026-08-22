@@ -101,3 +101,17 @@ def staged_stats() -> StagedStats:
         if removed.isdigit():
             lines += int(removed)
     return StagedStats(files=files, lines=lines)
+
+
+def has_commits() -> bool:
+    """True when HEAD resolves, i.e. the repo has at least one commit."""
+    proc = run_git(["rev-parse", "--verify", "HEAD"], check=False)
+    return proc.returncode == 0
+
+
+def remote_url(name: str = "origin") -> str | None:
+    """Return the URL of a remote, or None when that remote does not exist."""
+    proc = run_git(["remote", "get-url", name], check=False)
+    if proc.returncode == 0:
+        return proc.stdout.strip() or None
+    return None

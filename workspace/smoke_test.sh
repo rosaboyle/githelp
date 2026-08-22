@@ -23,6 +23,11 @@ echo "--- gg (small commit) ---"
 echo "hello" > hello.txt
 gg add hello world this is a no quotes commit || true
 
+# 4) ggcr: only check the usage text - the real thing creates a GitHub repo,
+#    so it is not something a smoke test should do on its own.
+echo "--- ggcr --help ---"
+ggcr --help
+
 echo
 echo "Done. Inspect with:  cd $TMP && git log --oneline && cat .gitignore"
 echo "(The push step is expected to fail here because there is no remote.)"

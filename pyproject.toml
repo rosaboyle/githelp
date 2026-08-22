@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "githelp"
-version = "0.1.3"
-description = "githelp - a tiny git helper (gg/ggi/ggc): commit without quotes, add .gitignore templates from github/gitignore, and re-home a clone under your own GitHub account/org"
+version = "0.3.0"
+description = "githelp - a tiny git helper (gg/ggi/ggc/ggcr): commit without quotes, add .gitignore templates from github/gitignore, re-home a clone under your own GitHub account/org, and create a GitHub repo for the current folder"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -32,6 +32,7 @@ Issues = "https://github.com/rosaboyle/githelp/issues"
 gg = "githelp.cli:gg_main"
 ggi = "githelp.cli:ggi_main"
 ggc = "githelp.cli:ggc_main"
+ggcr = "githelp.cli:ggcr_main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/githelp"]
